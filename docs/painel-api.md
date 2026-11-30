@@ -30,7 +30,8 @@ Swagger (lista de rotas e parâmetros): `https://<host-do-openpmo>/openpmo/docum
 - **Escopo:** entram somente projetos com **linha de base aprovada e ativa**, não excluídos nem cancelados. Projetos sem
   linha de base aprovada não aparecem em nenhum endpoint.
 - **Plano oficial:** só entram projetos do plano configurado em `app.painel.plano` (variável de ambiente
-  `APP_PAINEL_PLANO`; padrão "Plano Estratégico do Estado da Paraíba 2027-2047"). A comparação ignora maiúsculas,
+  `APP_PAINEL_PLANO`; padrão "Plano Estratégico do Estado da Paraíba 2027-2047"), comparado com o nome ou com o
+  nome completo do plano (no DEV: "PELP 2047" / nome completo oficial). A comparação ignora maiúsculas,
   acentos e espaços extras; planos de teste (ex.: com asterisco no nome) ficam fora. Se nenhum projeto casar, o log da
   API registra um aviso com os planos encontrados.
 - **Posição:** todos os cálculos usam uma data de posição (`dataPosicao`); se não for informada, vale a data de hoje.

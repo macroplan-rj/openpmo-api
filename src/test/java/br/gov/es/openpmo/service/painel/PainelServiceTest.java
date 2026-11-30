@@ -40,17 +40,17 @@ public class PainelServiceTest {
   }
 
   private static Map<String, Object> projeto(final long id, final String nome, final long areaId, final String objetivos, final String instituicao) {
-    return projeto(id, nome, areaId, objetivos, instituicao, PLANO);
+    return projeto(id, nome, areaId, objetivos, instituicao, "PELP 2047", PLANO);
   }
 
   private static Map<String, Object> projeto(final long id, final String nome, final long areaId, final String objetivos,
-                                             final String instituicao, final String plano) {
+                                             final String instituicao, final String plano, final String planoNomeCompleto) {
     final List<Map<String, Object>> props = new ArrayList<>();
     props.add(prop("situação", "Execução"));
     props.add(prop("objetivo(s) estratégico(s) associado(s)", objetivos));
     props.add(prop("objetivos", "Texto livre da justificativa, nao e o PELP"));
     props.add(prop("unidade gestora", instituicao));
-    return m("id", id, "nome", nome, "areaId", areaId, "area", "Área " + areaId, "plano", plano, "props", props,
+    return m("id", id, "nome", nome, "areaId", areaId, "area", "Área " + areaId, "plano", plano, "planoNomeCompleto", planoNomeCompleto, "props", props,
       "partes", List.of(m("nome", "Ana", "papel", "gerente", "organizacao", false)));
   }
 
@@ -83,13 +83,13 @@ public class PainelServiceTest {
       projeto(2, "Beta", 20, "OBJ02,OBJ03", "DOCAS"),
       projeto(3, "Gama", 10, "", "SEPLAG"),
       // plano de teste (SD #10892): mesma carteira no banco, mas fora do painel
-      projeto(4, "Teste", 433, "OBJ04", "SETDE", PLANO + "*")));
+      projeto(4, "Teste", 433, "OBJ04", "SETDE", "PELP 47 teste*", PLANO + "*")));
     when(this.repository.areas()).thenReturn(List.of(
-      m("id", 10L, "nome", "Paraíba Sustentável", "plano", PLANO),
-      m("id", 20L, "nome", "Paraíba Inclusiva", "plano", PLANO),
-      m("id", 30L, "nome", "Paraíba Inovadora", "plano", PLANO),
-      m("id", 40L, "nome", "Paraíba Feita por Paraibanos", "plano", PLANO),
-      m("id", 433L, "nome", "área 1", "plano", PLANO + "*")));
+      m("id", 10L, "nome", "Paraíba Sustentável", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
+      m("id", 20L, "nome", "Paraíba Inclusiva", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
+      m("id", 30L, "nome", "Paraíba Inovadora", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
+      m("id", 40L, "nome", "Paraíba Feita por Paraibanos", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
+      m("id", 433L, "nome", "área 1", "plano", "PELP 47 teste*", "planoNomeCompleto", "PELP 47 teste*")));
     when(this.repository.organizacoes()).thenReturn(List.of(
       m("nome", "SEPLAG"), m("nome", "DOCAS"), m("nome", "BNDES"), m("nome", "Secretaria de Educação"), m("nome", "DER")));
     when(this.repository.entregas(anyCollection())).thenReturn(List.of(

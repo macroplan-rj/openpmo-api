@@ -79,7 +79,7 @@ public class PainelService {
     final Map<String, Object> r = cabecalho(filtro);
     // Catalogo fixo (SD #10892): areas do plano oficial, objetivos do PELP e organizacoes, haja ou nao projeto.
     r.put("areas", this.repository.areas().stream()
-      .filter(a -> this.doPlano(texto(a.get("plano"))))
+      .filter(a -> this.doPlano(texto(a.get("plano")), texto(a.get("planoNomeCompleto"))))
       .map(a -> mapa("id", numero(a.get("id")).longValue(), "nome", texto(a.get("nome"))))
       .collect(Collectors.toList()));
     r.put("objetivos", this.catalogoObjetivos(c));
@@ -305,10 +305,10 @@ public class PainelService {
   private Carteira carregar(final PainelFiltro filtro, final boolean comDetalhe) {
     final List<Projeto> lidos = this.repository.projetos().stream().map(Projeto::de).collect(Collectors.toList());
     // So a carteira do plano oficial (SD #10892): planos de teste, como "PELP 47 teste*", ficam fora.
-    final List<Projeto> todos = lidos.stream().filter(p -> this.doPlano(p.plano)).collect(Collectors.toList());
+    final List<Projeto> todos = lidos.stream().filter(p -> this.doPlano(p.plano, p.planoNomeCompleto)).collect(Collectors.toList());
     if (todos.isEmpty() && !lidos.isEmpty()) {
       LOGGER.warn("Painel: nenhum projeto no plano configurado em app.painel.plano; planos encontrados: {}",
-        lidos.stream().map(p -> p.plano).filter(Objects::nonNull).distinct().collect(Collectors.toList()));
+        lidos.stream().map(p -> p.plano + " / " + p.planoNomeCompleto).distinct().collect(Collectors.toList()));
     }
     final List<Projeto> projetos = todos.stream().filter(filtro::aceita).collect(Collectors.toList());
     final Carteira c = new Carteira(projetos);
@@ -331,8 +331,10 @@ public class PainelService {
     return c;
   }
 
-  private boolean doPlano(final String nome) {
-    return nome != null && this.plano.equals(normalizarNome(nome));
+  /** O plano casa pelo nome curto ou pelo nome completo (no DEV: "PELP 2047" / "Plano Estrategico ... 2027-2047"). */
+  private boolean doPlano(final String nome, final String nomeCompleto) {
+    return (nome != null && this.plano.equals(normalizarNome(nome)))
+           || (nomeCompleto != null && this.plano.equals(normalizarNome(nomeCompleto)));
   }
 
   static String normalizarNome(final String nome) {
@@ -599,6 +601,7 @@ public class PainelService {
     Long areaId;
     String area;
     String plano;
+    String planoNomeCompleto;
     String status;
     LocalDate dataInicio;
     LocalDate dataTerminoPropriedade;
@@ -616,6 +619,7 @@ public class PainelService {
       p.areaId = linha.get("areaId") == null ? null : numero(linha.get("areaId")).longValue();
       p.area = texto(linha.get("area"));
       p.plano = texto(linha.get("plano"));
+      p.planoNomeCompleto = texto(linha.get("planoNomeCompleto"));
       for (final Map<String, Object> prop : lista(linha.get("props"))) {
         final String n = texto(prop.get("n"));
         if (n == null) {

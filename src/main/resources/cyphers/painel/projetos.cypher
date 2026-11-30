@@ -18,4 +18,5 @@ WITH w, org, pl, collect({
 OPTIONAL MATCH (a:Actor)-[r:IS_STAKEHOLDER_IN]->(w)
 WHERE coalesce(r.active, true)
 WITH w, org, pl, props, collect({nome: a.name, id: id(a), organizacao: 'Organization' IN labels(a), papel: toLower(trim(r.role))}) AS partes
-RETURN id(w) AS id, w.name AS nome, id(org) AS areaId, org.name AS area, id(pl) AS planoId, pl.name AS plano, props, partes
+RETURN id(w) AS id, w.name AS nome, id(org) AS areaId, org.name AS area, id(pl) AS planoId, pl.name AS plano,
+       pl.fullName AS planoNomeCompleto, props, partes
