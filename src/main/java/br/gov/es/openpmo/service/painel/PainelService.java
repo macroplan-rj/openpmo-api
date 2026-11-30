@@ -78,10 +78,7 @@ public class PainelService {
     final Carteira c = this.carregar(PainelFiltro.semFiltro(filtro.posicao()), false);
     final Map<String, Object> r = cabecalho(filtro);
     // Catalogo fixo (SD #10892): areas do plano oficial, objetivos do PELP e organizacoes, haja ou nao projeto.
-    r.put("areas", this.repository.areas().stream()
-      .filter(a -> this.doPlano(texto(a.get("plano")), texto(a.get("planoNomeCompleto"))))
-      .map(a -> mapa("id", numero(a.get("id")).longValue(), "nome", texto(a.get("nome"))))
-      .collect(Collectors.toList()));
+    r.put("areas", this.areasDoPlano());
     r.put("objetivos", this.catalogoObjetivos(c));
     r.put("projetos", c.projetos.stream().sorted(Comparator.comparing(p -> p.nome))
       .map(p -> mapa("id", p.id, "nome", p.nome, "areaId", p.areaId)).collect(Collectors.toList()));
@@ -118,7 +115,7 @@ public class PainelService {
     final Carteira c = this.carregar(filtro, true);
     final LocalDate pos = filtro.posicao();
     final Map<String, Object> r = cabecalho(filtro);
-    r.put("projetosNaCarteira", projetosNaCarteira(c));
+    r.put("projetosNaCarteira", this.projetosNaCarteira(c));
     final List<Entrega> entregas = c.entregas();
     r.put("entregas", mapa(
       "total", entregas.size(),
@@ -162,7 +159,7 @@ public class PainelService {
     final Carteira c = this.carregar(filtro, true);
     final LocalDate pos = filtro.posicao();
     final Map<String, Object> r = cabecalho(filtro);
-    r.put("projetosNaCarteira", projetosNaCarteira(c));
+    r.put("projetosNaCarteira", this.projetosNaCarteira(c));
     final List<Entrega> entregas = c.entregas();
     final long concluidas = entregas.stream().filter(Entrega::concluida).count();
     r.put("concluidasNaCarteira", mapa(
@@ -207,7 +204,7 @@ public class PainelService {
     final Carteira c = this.carregar(filtro, true);
     final LocalDate pos = filtro.posicao();
     final Map<String, Object> r = cabecalho(filtro);
-    r.put("projetosNaCarteira", projetosNaCarteira(c));
+    r.put("projetosNaCarteira", this.projetosNaCarteira(c));
     r.put("financeiro", financeiro(c.entregas(), filtro));
     final Map<String, Long> faixas = new LinkedHashMap<>();
     faixas.put("noPrazo", 0L);
@@ -435,8 +432,20 @@ public class PainelService {
     return mapa("dataPosicao", filtro.posicao());
   }
 
-  private static Map<String, Object> projetosNaCarteira(final Carteira c) {
+  /** Areas de resultado do plano oficial, na ordem de cadastro. */
+  private List<Map<String, Object>> areasDoPlano() {
+    return this.repository.areas().stream()
+      .filter(a -> this.doPlano(texto(a.get("plano")), texto(a.get("planoNomeCompleto"))))
+      .map(a -> mapa("id", numero(a.get("id")).longValue(), "nome", texto(a.get("nome"))))
+      .collect(Collectors.toList());
+  }
+
+  /** Card "Projetos na carteira": todas as areas do plano oficial, com zero nas que nao tem projeto (SD #10892). */
+  private Map<String, Object> projetosNaCarteira(final Carteira c) {
     final Map<String, Map<String, Object>> porArea = new LinkedHashMap<>();
+    for (final Map<String, Object> a : this.areasDoPlano()) {
+      porArea.put(String.valueOf(a.get("id")), mapa("areaId", a.get("id"), "area", a.get("nome"), "projetos", 0));
+    }
     for (final Projeto p : c.projetos) {
       final String chave = String.valueOf(p.areaId);
       porArea.computeIfAbsent(chave, k -> mapa("areaId", p.areaId, "area", p.area, "projetos", 0));

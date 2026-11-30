@@ -241,6 +241,12 @@ public class PainelServiceTest {
     assertEquals(3, (int) get(carteira, "projetosNaCarteira", "totalProjetos"));
     final List<Map<String, Object>> porArea = get(carteira, "projetosNaCarteira", "porArea");
     assertTrue(porArea.stream().noneMatch(a -> Long.valueOf(433L).equals(a.get("areaId"))));
+    // as 4 areas do plano sempre aparecem no card, com zero nas vazias
+    assertEquals(4, porArea.size());
+    assertEquals(2, porArea.get(0).get("projetos"));
+    assertEquals(1, porArea.get(1).get("projetos"));
+    assertEquals(0, porArea.get(2).get("projetos"));
+    assertEquals("Paraíba Feita por Paraibanos", porArea.get(3).get("area"));
     final List<Map<String, Object>> projetos = get(this.service.filtros(filtro(null)), "projetos");
     assertTrue(projetos.stream().noneMatch(p -> Long.valueOf(4L).equals(p.get("id"))));
   }

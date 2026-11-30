@@ -82,7 +82,8 @@ Catálogo dos filtros (SD #10892). As listas são fixas, haja ou não projeto as
 
 O `nome` da instituição é o mesmo texto de `projeto.instituicao` e de `/executivo/onde-atuar`. Escolher área, objetivo
 ou instituição sem projetos devolve `200` com valores zerados em `/carteira`, `/executivo/entregas` e
-`/executivo/onde-atuar`.
+`/executivo/onde-atuar`. Em `projetosNaCarteira.porArea` (carteira e painel executivo) aparecem sempre as áreas do
+plano oficial, na mesma ordem, com `projetos: 0` nas que não têm projeto.
 
 ```json
 {
