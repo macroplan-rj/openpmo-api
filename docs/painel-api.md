@@ -29,6 +29,10 @@ Swagger (lista de rotas e parâmetros): `https://<host-do-openpmo>/openpmo/docum
 
 - **Escopo:** entram somente projetos com **linha de base aprovada e ativa**, não excluídos nem cancelados. Projetos sem
   linha de base aprovada não aparecem em nenhum endpoint.
+- **Plano oficial:** só entram projetos do plano configurado em `app.painel.plano` (variável de ambiente
+  `APP_PAINEL_PLANO`; padrão "Plano Estratégico do Estado da Paraíba 2027-2047"). A comparação ignora maiúsculas,
+  acentos e espaços extras; planos de teste (ex.: com asterisco no nome) ficam fora. Se nenhum projeto casar, o log da
+  API registra um aviso com os planos encontrados.
 - **Posição:** todos os cálculos usam uma data de posição (`dataPosicao`); se não for informada, vale a data de hoje.
 - **Horizonte financeiro** (`horizonte`):
   - `ATE_HOJE`: estimado e reprogramado somados até o mês da posição;
@@ -66,15 +70,31 @@ Valem para todos os endpoints de carteira. São cumulativos; listas separadas po
 
 ### 4.1 `GET /painel/filtros`
 
-Opções dos filtros, já restritas ao escopo.
+Catálogo dos filtros (SD #10892). As listas são fixas, haja ou não projeto associado:
+
+| Campo | Conteúdo | Ordem | Chave usada como filtro |
+|---|---|---|---|
+| `areas` | áreas de resultado do plano oficial (organizadores de primeiro nível) | ordem de cadastro no plano | `id` → `area` |
+| `objetivos` | objetivos OBJ01 a OBJ19 da lista `pelp.objetivo`, nome completo | código | `codigo` → `objetivo` |
+| `instituicoes` | todas as organizações cadastradas no OpenPMO (mais qualquer instituição citada em projeto) | alfabética | `nome` → `instituicao` |
+| `projetos` | só projetos da carteira (linha de base aprovada no plano oficial) | nome | `id` → `projeto` |
+
+O `nome` da instituição é o mesmo texto de `projeto.instituicao` e de `/executivo/onde-atuar`. Escolher área, objetivo
+ou instituição sem projetos devolve `200` com valores zerados em `/carteira`, `/executivo/entregas` e
+`/executivo/onde-atuar`.
 
 ```json
 {
-  "dataPosicao": "2026-11-06",
-  "areas": [{ "id": 12, "nome": "Paraíba Inovadora" }],
-  "objetivos": [{ "codigo": "OBJ15", "nome": "Elevar a capacidade de inovação..." }],
-  "projetos": [{ "id": 514, "nome": "DIGITALIZA PB", "areaId": 12 }],
-  "instituicoes": [{ "nome": "SEPLAG" }]
+  "dataPosicao": "2026-11-30",
+  "areas": [
+    { "id": 1876, "nome": "Paraíba Sustentável" },
+    { "id": 1879, "nome": "Paraíba Inclusiva" },
+    { "id": 1882, "nome": "Paraíba Inovadora" },
+    { "id": 1885, "nome": "Paraíba Feita por Paraibanos" }
+  ],
+  "objetivos": [{ "codigo": "OBJ01", "nome": "Tornar as cidades sustentáveis, resilientes e inteligentes, ..." }],
+  "projetos": [{ "id": 1888, "nome": "Complexo Rodoviário Ponte do Futuro", "areaId": 1882 }],
+  "instituicoes": [{ "nome": "BNDES" }, { "nome": "DOCAS" }, { "nome": "SEPLAG" }]
 }
 ```
 
@@ -217,7 +237,7 @@ Parâmetros: `horizonte` e `dataPosicao`. Projeto fora do escopo: `404`.
     "emAndamento": 1, "abaixoDaMeta": 1,
     "lista": [
       {
-        "id": 31, "nome": "Número de sistemas implantados", "fonte": "SEPLAG",
+        "id": 31, "nome": "Número de sistemas implantados", "unidade": "Un", "fonte": "SEPLAG",
         "emAndamento": true, "abaixoDaMeta": true,
         "metaAnoVigente": { "previsto": 1.0, "realizado": 0.0, "percentual": 0.0 },
         "metaTotal": { "previsto": 1.0, "realizado": 0.0, "percentual": 0.0 },
@@ -250,6 +270,9 @@ Parâmetros: `horizonte` e `dataPosicao`. Projeto fora do escopo: `404`.
   "ocorrencias": { "ALTA": [{ "id": 2949, "nome": "teste", "natureza": "PROBLEMA", "status": "ABERTA", "descricao": "..." }], "MEDIA": [], "BAIXA": [] }
 }
 ```
+
+`indicadores.lista[].unidade`: sigla da unidade de medida cadastrada no indicador (cadastro "Percentual (%)" vira
+"%"); `null` quando o indicador não tem unidade.
 
 - `indiceCumprimento` usa a mesma regra do item 4.4.
 - `responsavel` da entrega é o gerente da entrega (papel "Gerente" nas partes interessadas).

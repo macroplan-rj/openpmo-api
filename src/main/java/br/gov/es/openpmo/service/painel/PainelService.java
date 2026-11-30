@@ -4,10 +4,15 @@ import br.gov.es.openpmo.exception.RegistroNaoEncontradoException;
 import br.gov.es.openpmo.repository.painel.PainelRepository;
 import br.gov.es.openpmo.service.properties.dynamicselection.DynamicSelectionProvider;
 import br.gov.es.openpmo.service.properties.dynamicselection.DynamicSelectionProviderRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.text.Collator;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -25,8 +30,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -50,13 +56,20 @@ public class PainelService {
     "unidade gestora", "instituição responsável", "instituicao responsavel", "órgão responsável", "orgao responsavel");
   private static final String PAPEL_INSTITUICAO = "instituição responsável";
   private static final DateTimeFormatter DATA_BR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+  private static final Pattern CODIGO_OBJETIVO = Pattern.compile("OBJ\\d+");
+  private static final Pattern SIGLA_ENTRE_PARENTESES = Pattern.compile("\\(([^()]+)\\)\\s*$");
+  private static final Logger LOGGER = LoggerFactory.getLogger(PainelService.class);
 
   private final PainelRepository repository;
   private final DynamicSelectionProviderRegistry dynamicSelection;
+  /** Nome do plano cuja carteira o painel le (SD #10892); comparado sem caixa e sem acento. */
+  private final String plano;
 
-  public PainelService(final PainelRepository repository, final DynamicSelectionProviderRegistry dynamicSelection) {
+  public PainelService(final PainelRepository repository, final DynamicSelectionProviderRegistry dynamicSelection,
+                       @Value("${app.painel.plano:Plano Estratégico do Estado da Paraíba 2027-2047}") final String plano) {
     this.repository = repository;
     this.dynamicSelection = dynamicSelection;
+    this.plano = normalizarNome(plano);
   }
 
   // ===================================================================================== endpoints
@@ -64,19 +77,41 @@ public class PainelService {
   public Map<String, Object> filtros(final PainelFiltro filtro) {
     final Carteira c = this.carregar(PainelFiltro.semFiltro(filtro.posicao()), false);
     final Map<String, Object> r = cabecalho(filtro);
-    r.put("areas", c.projetos.stream()
-      .filter(p -> p.areaId != null)
-      .collect(Collectors.toMap(p -> p.areaId, p -> p.area, (a, b) -> a, TreeMap::new))
-      .entrySet().stream().map(e -> mapa("id", e.getKey(), "nome", e.getValue())).collect(Collectors.toList()));
-    final Set<String> codigos = c.projetos.stream().flatMap(p -> p.objetivos.stream()).collect(Collectors.toCollection(LinkedHashSet::new));
-    final Map<String, String> nomes = this.nomesObjetivos(codigos);
-    r.put("objetivos", codigos.stream().sorted()
-      .map(cod -> mapa("codigo", cod, "nome", nomes.getOrDefault(cod, cod))).collect(Collectors.toList()));
+    // Catalogo fixo (SD #10892): areas do plano oficial, objetivos do PELP e organizacoes, haja ou nao projeto.
+    r.put("areas", this.repository.areas().stream()
+      .filter(a -> this.doPlano(texto(a.get("plano"))))
+      .map(a -> mapa("id", numero(a.get("id")).longValue(), "nome", texto(a.get("nome"))))
+      .collect(Collectors.toList()));
+    r.put("objetivos", this.catalogoObjetivos(c));
     r.put("projetos", c.projetos.stream().sorted(Comparator.comparing(p -> p.nome))
       .map(p -> mapa("id", p.id, "nome", p.nome, "areaId", p.areaId)).collect(Collectors.toList()));
-    r.put("instituicoes", c.projetos.stream().map(p -> p.instituicao).filter(Objects::nonNull).distinct().sorted()
+    final Collator ordem = Collator.getInstance(new Locale("pt", "BR"));
+    final Set<String> instituicoes = this.repository.organizacoes().stream()
+      .map(o -> texto(o.get("nome"))).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+    c.projetos.stream().map(p -> p.instituicao).filter(Objects::nonNull).forEach(instituicoes::add);
+    r.put("instituicoes", instituicoes.stream().sorted(ordem)
       .map(i -> mapa("nome", i)).collect(Collectors.toList()));
     return r;
+  }
+
+  /** Os 19 objetivos do PELP pela lista "pelp.objetivo"; se a lista falhar, cai nos objetivos da carteira. */
+  private List<Map<String, Object>> catalogoObjetivos(final Carteira c) {
+    try {
+      final List<Map<String, Object>> lista = this.dynamicSelection.get("pelp.objetivo").options(Collections.emptyList()).stream()
+        .filter(o -> o.getCode() != null && CODIGO_OBJETIVO.matcher(o.getCode()).matches())
+        .sorted(Comparator.comparing(DynamicSelectionProvider.Option::getCode))
+        .map(o -> mapa("codigo", o.getCode(), "nome", coalesce(texto(o.getLabel()), o.getCode())))
+        .collect(Collectors.toList());
+      if (!lista.isEmpty()) {
+        return lista;
+      }
+    } catch (final RuntimeException e) {
+      LOGGER.warn("Painel: lista pelp.objetivo indisponivel ({}); usando os objetivos da carteira", e.getMessage());
+    }
+    final Set<String> codigos = c.projetos.stream().flatMap(p -> p.objetivos.stream()).collect(Collectors.toCollection(LinkedHashSet::new));
+    final Map<String, String> nomes = this.nomesObjetivos(codigos);
+    return codigos.stream().sorted()
+      .map(cod -> mapa("codigo", cod, "nome", nomes.getOrDefault(cod, cod))).collect(Collectors.toList());
   }
 
   public Map<String, Object> carteira(final PainelFiltro filtro) {
@@ -268,7 +303,13 @@ public class PainelService {
   // ===================================================================================== carga
 
   private Carteira carregar(final PainelFiltro filtro, final boolean comDetalhe) {
-    final List<Projeto> todos = this.repository.projetos().stream().map(Projeto::de).collect(Collectors.toList());
+    final List<Projeto> lidos = this.repository.projetos().stream().map(Projeto::de).collect(Collectors.toList());
+    // So a carteira do plano oficial (SD #10892): planos de teste, como "PELP 47 teste*", ficam fora.
+    final List<Projeto> todos = lidos.stream().filter(p -> this.doPlano(p.plano)).collect(Collectors.toList());
+    if (todos.isEmpty() && !lidos.isEmpty()) {
+      LOGGER.warn("Painel: nenhum projeto no plano configurado em app.painel.plano; planos encontrados: {}",
+        lidos.stream().map(p -> p.plano).filter(Objects::nonNull).distinct().collect(Collectors.toList()));
+    }
     final List<Projeto> projetos = todos.stream().filter(filtro::aceita).collect(Collectors.toList());
     final Carteira c = new Carteira(projetos);
     if (!comDetalhe || projetos.isEmpty()) {
@@ -288,6 +329,28 @@ public class PainelService {
       }
     }
     return c;
+  }
+
+  private boolean doPlano(final String nome) {
+    return nome != null && this.plano.equals(normalizarNome(nome));
+  }
+
+  static String normalizarNome(final String nome) {
+    if (nome == null) {
+      return "";
+    }
+    return Normalizer.normalize(nome, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+      .replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
+  }
+
+  /** Unidade como aparece na tela: "Percentual (%)" -> "%"; vazio ou "--" (sem unidade) -> null. */
+  static String sigla(final Object medida) {
+    final String m = texto(medida);
+    if (m == null || m.chars().allMatch(ch -> ch == '-')) {
+      return null;
+    }
+    final Matcher entreParenteses = SIGLA_ENTRE_PARENTESES.matcher(m);
+    return entreParenteses.find() ? entreParenteses.group(1).trim() : m;
   }
 
   private Map<String, String> nomesObjetivos(final Collection<String> codigos) {
@@ -325,7 +388,7 @@ public class PainelService {
         abaixo++;
       }
       lista.add(mapa(
-        "id", i.get("id"), "nome", i.get("nome"), "fonte", i.get("fonte"),
+        "id", i.get("id"), "nome", i.get("nome"), "unidade", sigla(i.get("unidade")), "fonte", i.get("fonte"),
         "emAndamento", andamento, "abaixoDaMeta", abaixoDaMeta,
         "metaAnoVigente", mapa("previsto", valor(previstoAno), "realizado", valor(realizadoAno), "percentual", percentual(realizadoAno, previstoAno)),
         "metaTotal", mapa("previsto", valor(previstoTotal), "realizado", valor(realizadoTotal), "percentual", percentual(realizadoTotal, previstoTotal)),
@@ -535,6 +598,7 @@ public class PainelService {
     String nome;
     Long areaId;
     String area;
+    String plano;
     String status;
     LocalDate dataInicio;
     LocalDate dataTerminoPropriedade;
@@ -551,6 +615,7 @@ public class PainelService {
       p.nome = texto(linha.get("nome"));
       p.areaId = linha.get("areaId") == null ? null : numero(linha.get("areaId")).longValue();
       p.area = texto(linha.get("area"));
+      p.plano = texto(linha.get("plano"));
       for (final Map<String, Object> prop : lista(linha.get("props"))) {
         final String n = texto(prop.get("n"));
         if (n == null) {

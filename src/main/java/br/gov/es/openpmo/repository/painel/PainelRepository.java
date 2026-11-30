@@ -34,6 +34,14 @@ public class PainelRepository {
     return this.executar("projetos", Map.of());
   }
 
+  public List<Map<String, Object>> areas() {
+    return this.executar("areas", Map.of());
+  }
+
+  public List<Map<String, Object>> organizacoes() {
+    return this.executar("organizacoes", Map.of());
+  }
+
   public List<Map<String, Object>> entregas(final Collection<Long> projetos) {
     return this.executar("entregas", Map.of("projetos", List.copyOf(projetos)));
   }
