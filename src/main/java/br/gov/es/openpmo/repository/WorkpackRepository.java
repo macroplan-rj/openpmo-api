@@ -651,8 +651,14 @@ public interface WorkpackRepository extends Neo4jRepository<Workpack, Long>, Cus
       "RETURN p")
   Optional<Program> findProgram(Long idDeliverable);
 
-  @Query("MATCH (w:Workpack)-[:BELONGS_TO]->(p:Plan) " +
+  /**
+   * Pacotes que impedem excluir o plano: ignora os excluidos (soft delete, w.deleted=true)
+   * e os vinculados de outro plano (BELONGS_TO {linked:true}). SD #10895.
+   */
+  @Query("MATCH (w:Workpack)-[bt:BELONGS_TO]->(p:Plan) " +
       "WHERE id(p)=$id " +
+      "AND coalesce(w.deleted, false) = false " +
+      "AND coalesce(bt.linked, false) = false " +
       "RETURN count(w)>0")
   boolean existsByPlanId(@Param("id") Long id);
 
