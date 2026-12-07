@@ -23,9 +23,12 @@ public class PainelServiceTest {
 
   private static final LocalDate POSICAO = LocalDate.of(2026, 11, 6);
   private static final String PLANO = "Plano Estratégico do Estado da Paraíba 2027-2047";
+  private static final long PLANO_ID = 68L;
+  private static final long PLANO_TESTE_ID = 430L;
 
   private PainelRepository repository;
   private PainelService service;
+  private DynamicSelectionProviderRegistry registry;
 
   private static Map<String, Object> m(final Object... kv) {
     final Map<String, Object> m = new HashMap<>();
@@ -50,7 +53,8 @@ public class PainelServiceTest {
     props.add(prop("objetivo(s) estratégico(s) associado(s)", objetivos));
     props.add(prop("objetivos", "Texto livre da justificativa, nao e o PELP"));
     props.add(prop("unidade gestora", instituicao));
-    return m("id", id, "nome", nome, "areaId", areaId, "area", "Área " + areaId, "plano", plano, "planoNomeCompleto", planoNomeCompleto, "props", props,
+    return m("id", id, "nome", nome, "areaId", areaId, "area", "Área " + areaId, "planoId", plano.startsWith("PELP 47") ? PLANO_TESTE_ID : PLANO_ID,
+      "plano", plano, "planoNomeCompleto", planoNomeCompleto, "props", props,
       "partes", List.of(m("nome", "Ana", "papel", "gerente", "organizacao", false)));
   }
 
@@ -92,25 +96,25 @@ public class PainelServiceTest {
       m("id", 433L, "nome", "área 1", "plano", "PELP 47 teste*", "planoNomeCompleto", "PELP 47 teste*")));
     when(this.repository.organizacoes()).thenReturn(List.of(
       m("nome", "SEPLAG"), m("nome", "DOCAS"), m("nome", "BNDES"), m("nome", "Secretaria de Educação"), m("nome", "DER")));
-    when(this.repository.entregas(anyCollection())).thenReturn(List.of(
+    when(this.repository.entregas(anyCollection(), anyCollection())).thenReturn(List.of(
       entrega(1, 11, "Obra", "Concluída", "2026-08-31", (Long) 101L),
       entrega(1, 12, "Serviço", "Em execução", "2026-10-31", 101L),
       entrega(2, 21, "Obra", "Planejamento", "2026-12-15", 102L),
       entrega(3, 31, "Norma", "Cancelada", "2026-09-30", null)));
-    when(this.repository.custos(anyCollection())).thenReturn(List.of(
+    when(this.repository.custos(anyCollection(), anyCollection())).thenReturn(List.of(
       mes(11, 202608, 100, 120, 130),
       mes(12, 202611, 50, 50, 10),
       mes(12, 202612, 50, 60, 0),
       mes(21, 202701, 200, 200, 0)));
-    when(this.repository.marcos(anyCollection())).thenReturn(List.of(
+    when(this.repository.marcos(anyCollection(), anyCollection())).thenReturn(List.of(
       marco(1, 101, "2026-07-01", true, 11L),
       marco(1, 102, "2026-10-01", false, 12L),
       marco(2, 201, "2026-06-01", true, 21L),
       marco(2, 202, "2027-01-01", false, 21L),
       marco(3, 301, "2027-03-01", false, null)));
-    when(this.repository.indicadores(anyLong())).thenReturn(List.of());
-    when(this.repository.riscos(anyLong())).thenReturn(List.of());
-    when(this.repository.ocorrencias(anyLong())).thenReturn(List.of());
+    when(this.repository.indicadores(anyLong(), anyCollection())).thenReturn(List.of());
+    when(this.repository.riscos(anyLong(), anyCollection())).thenReturn(List.of());
+    when(this.repository.ocorrencias(anyLong(), anyCollection())).thenReturn(List.of());
     final DynamicSelectionProviderRegistry registry = mock(DynamicSelectionProviderRegistry.class);
     final DynamicSelectionProvider provider = mock(DynamicSelectionProvider.class);
     when(registry.get("pelp.objetivo")).thenReturn(provider);
@@ -123,7 +127,9 @@ public class PainelServiceTest {
     }
     when(provider.options(anyList())).thenReturn(objetivos);
     // nome configurado com caixa e espacos diferentes do cadastro: compara normalizado
-    this.service = new PainelService(this.repository, registry, "  plano estrategico do estado da paraiba 2027-2047 ");
+    this.registry = registry;
+    this.service = new PainelService(this.repository, registry, "  plano estrategico do estado da paraiba 2027-2047 ",
+      PainelService.AREAS_OBJETIVOS_PADRAO);
   }
 
   private static PainelFiltro filtro(final String horizonte) {
@@ -214,7 +220,7 @@ public class PainelServiceTest {
 
   @Test
   public void indicadorTrazUnidadeComoSiglaENullSemUnidade() {
-    when(this.repository.indicadores(1L)).thenReturn(List.of(
+    when(this.repository.indicadores(eq(1L), anyCollection())).thenReturn(List.of(
       m("id", 597L, "nome", "Número de sistemas implantados", "unidade", "Un", "periodos", List.of()),
       m("id", 598L, "nome", "Escolas adequadas", "unidade", "Percentual (%)", "periodos", List.of()),
       m("id", 599L, "nome", "Sem unidade", "unidade", "--", "periodos", List.of()),
@@ -296,6 +302,71 @@ public class PainelServiceTest {
     assertEquals("Obra", porTipo.get(0).get("tipo"));
     assertEquals(2L, porTipo.get(0).get("quantidade"));
     assertTrue(porTipo.stream().anyMatch(t -> "Norma".equals(t.get("tipo"))));
+  }
+
+
+  @Test
+  public void itensDoProjetoSaoLidosSoNoPlanoOficial() {
+    this.service.projeto(1L, filtro(null));
+    final List<Long> oficial = List.of(PLANO_ID);
+    verify(this.repository).entregas(anyCollection(), eq(oficial));
+    verify(this.repository).marcos(anyCollection(), eq(oficial));
+    verify(this.repository).custos(anyCollection(), eq(oficial));
+    verify(this.repository).indicadores(1L, oficial);
+    verify(this.repository).riscos(1L, oficial);
+    verify(this.repository).ocorrencias(1L, oficial);
+  }
+
+  @Test
+  public void carteiraLeItensSoDoPlanoOficial() {
+    this.service.carteira(filtro(null));
+    verify(this.repository).entregas(anyCollection(), eq(List.of(PLANO_ID)));
+    verify(this.repository).marcos(anyCollection(), eq(List.of(PLANO_ID)));
+  }
+
+  @Test
+  public void filtrosTrazemAreaDeCadaObjetivo() {
+    final Map<String, Object> r = this.service.filtros(filtro(null));
+    final List<Map<String, Object>> areas = get(r, "areas");
+    final List<Object> idsDasAreas = areas.stream().map(a -> a.get("id")).collect(java.util.stream.Collectors.toList());
+    final List<Map<String, Object>> objetivos = get(r, "objetivos");
+    assertEquals(19, objetivos.size());
+    for (final Map<String, Object> o : objetivos) {
+      assertTrue(o.get("codigo") + " sem area valida", idsDasAreas.contains(o.get("areaId")));
+      assertFalse(o.containsKey("areaIds"));
+    }
+    final Map<String, Object> porCodigo = new HashMap<>();
+    objetivos.forEach(o -> porCodigo.put((String) o.get("codigo"), o.get("areaId")));
+    assertEquals(10L, porCodigo.get("OBJ01"));
+    assertEquals(10L, porCodigo.get("OBJ04"));
+    assertEquals(20L, porCodigo.get("OBJ05"));
+    assertEquals(20L, porCodigo.get("OBJ10"));
+    assertEquals(30L, porCodigo.get("OBJ12"));
+    assertEquals(30L, porCodigo.get("OBJ17"));
+    assertEquals(40L, porCodigo.get("OBJ18"));
+    assertEquals(40L, porCodigo.get("OBJ19"));
+  }
+
+  @Test
+  public void objetivoEmDuasAreasVemComAreaIds() {
+    final PainelService outro = new PainelService(this.repository, this.registry, PLANO,
+      "Paraíba Sustentável:OBJ01; paraiba inovadora :OBJ01,OBJ12;Area inexistente:OBJ02");
+    final List<Map<String, Object>> objetivos = get(outro.filtros(filtro(null)), "objetivos");
+    final Map<String, Object> obj01 = objetivos.get(0);
+    assertEquals(List.of(10L, 30L), obj01.get("areaIds"));
+    assertFalse(obj01.containsKey("areaId"));
+    assertEquals(30L, objetivos.get(11).get("areaId"));
+    // area que nao existe no plano oficial: objetivo vem sem area, sem erro
+    assertTrue(objetivos.get(1).containsKey("areaId"));
+    assertNull(objetivos.get(1).get("areaId"));
+  }
+
+  @Test
+  public void leVinculoDeAreasEObjetivos() {
+    final Map<String, List<String>> m = PainelService.lerAreasObjetivos("Paraíba Sustentável:OBJ01, obj02;Paraíba Inclusiva:OBJ02;;sem-codigos:");
+    assertEquals(List.of("paraiba sustentavel"), m.get("OBJ01"));
+    assertEquals(List.of("paraiba sustentavel", "paraiba inclusiva"), m.get("OBJ02"));
+    assertEquals(2, m.size());
   }
 
 }

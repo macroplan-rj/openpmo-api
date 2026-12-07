@@ -1,7 +1,11 @@
 // Indicadores do projeto e das entregas dele, com as metas por periodo.
 MATCH (w:Project) WHERE id(w) = $projeto
-MATCH (i:Indicator)-[:RELATED_TO]->(x)
-WHERE x = w OR (x)-[:IS_IN*1..3]->(w)
+// So o projeto e os descendentes do plano oficial (SD #10957), como em entregas.cypher.
+OPTIONAL MATCH p = (w)<-[:IS_IN*1..3]-(x:Workpack)
+WHERE ALL(n IN nodes(p)[1..] WHERE size([(n)-[b:BELONGS_TO]->(pl:Plan) WHERE id(pl) IN $planos AND coalesce(b.linked, false) = false | b]) > 0)
+WITH [w] + collect(DISTINCT x) AS nos
+MATCH (i:Indicator)-[:RELATED_TO]->(y)
+WHERE y IN nos
 WITH DISTINCT i
 OPTIONAL MATCH (g:PeriodGoal)-[:IS_DEFINED_FOR]->(i)
 RETURN id(i) AS id, i.name AS nome, i.source AS fonte, i.description AS descricao, i.measure AS unidade,

@@ -1,7 +1,9 @@
 // Cronograma por mes das entregas: fisico e custo vigentes, e o estimado da linha de base aprovada ativa.
 MATCH (w:Project) WHERE id(w) IN $projetos
-MATCH (w)<-[:IS_IN*1..3]-(d:Deliverable)
+// So itens do plano oficial (SD #10957): o item e cada workpack ate o projeto pertencem a um dos $planos, sem vinculo.
+MATCH p = (w)<-[:IS_IN*1..3]-(d:Deliverable)
 WHERE coalesce(d.deleted, false) = false AND coalesce(d.category, '') <> 'SNAPSHOT'
+  AND ALL(n IN nodes(p)[1..] WHERE size([(n)-[b:BELONGS_TO]->(pl:Plan) WHERE id(pl) IN $planos AND coalesce(b.linked, false) = false | b]) > 0)
 WITH DISTINCT d
 MATCH (sc:Schedule)-[:FEATURES]->(d)
 WHERE coalesce(sc.category, '') <> 'SNAPSHOT'

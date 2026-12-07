@@ -59,17 +59,50 @@ public class PainelService {
   private static final Pattern CODIGO_OBJETIVO = Pattern.compile("OBJ\\d+");
   private static final Pattern SIGLA_ENTRE_PARENTESES = Pattern.compile("\\(([^()]+)\\)\\s*$");
   private static final Logger LOGGER = LoggerFactory.getLogger(PainelService.class);
+  /**
+   * Vinculo objetivo -> area de resultado do PELP 2047 (SD #10958): "Area:OBJ01,OBJ02;Outra area:OBJ03". O grafo nao
+   * guarda esse vinculo; a area casa pelo nome (sem caixa e sem acento) com os Organizers do plano oficial.
+   */
+  static final String AREAS_OBJETIVOS_PADRAO = "Paraiba Sustentavel:OBJ01,OBJ02,OBJ03,OBJ04;"
+    + "Paraiba Inclusiva:OBJ05,OBJ06,OBJ07,OBJ08,OBJ09,OBJ10;"
+    + "Paraiba Inovadora:OBJ11,OBJ12,OBJ13,OBJ14,OBJ15,OBJ16,OBJ17;"
+    + "Paraiba Feita por Paraibanos:OBJ18,OBJ19";
 
   private final PainelRepository repository;
   private final DynamicSelectionProviderRegistry dynamicSelection;
   /** Nome do plano cuja carteira o painel le (SD #10892); comparado sem caixa e sem acento. */
   private final String plano;
+  /** Codigo do objetivo -> nomes normalizados das areas a que pertence. */
+  private final Map<String, List<String>> areasDoObjetivo;
 
   public PainelService(final PainelRepository repository, final DynamicSelectionProviderRegistry dynamicSelection,
-                       @Value("${app.painel.plano:Plano Estratégico do Estado da Paraíba 2027-2047}") final String plano) {
+                       @Value("${app.painel.plano:Plano Estratégico do Estado da Paraíba 2027-2047}") final String plano,
+                       @Value("${app.painel.areas-objetivos:" + AREAS_OBJETIVOS_PADRAO + "}") final String areasObjetivos) {
     this.repository = repository;
     this.dynamicSelection = dynamicSelection;
     this.plano = normalizarNome(plano);
+    this.areasDoObjetivo = lerAreasObjetivos(areasObjetivos);
+  }
+
+  /** "Area:OBJ01,OBJ02;Area2:OBJ03" -> {OBJ01: [area], OBJ02: [area], OBJ03: [area2]}; um objetivo pode ter varias areas. */
+  static Map<String, List<String>> lerAreasObjetivos(final String config) {
+    final Map<String, List<String>> r = new HashMap<>();
+    if (config == null) {
+      return r;
+    }
+    for (final String grupo : config.split(";")) {
+      final int sep = grupo.lastIndexOf(':');
+      if (sep <= 0) {
+        continue;
+      }
+      final String area = normalizarNome(grupo.substring(0, sep));
+      for (final String cod : grupo.substring(sep + 1).split(",")) {
+        if (!cod.isBlank()) {
+          r.computeIfAbsent(cod.trim().toUpperCase(Locale.ROOT), k -> new ArrayList<>()).add(area);
+        }
+      }
+    }
+    return r;
   }
 
   // ===================================================================================== endpoints
@@ -78,8 +111,9 @@ public class PainelService {
     final Carteira c = this.carregar(PainelFiltro.semFiltro(filtro.posicao()), false);
     final Map<String, Object> r = cabecalho(filtro);
     // Catalogo fixo (SD #10892): areas do plano oficial, objetivos do PELP e organizacoes, haja ou nao projeto.
-    r.put("areas", this.areasDoPlano());
-    r.put("objetivos", this.catalogoObjetivos(c));
+    final List<Map<String, Object>> areas = this.areasDoPlano();
+    r.put("areas", areas);
+    r.put("objetivos", this.comArea(this.catalogoObjetivos(c), areas));
     r.put("projetos", c.projetos.stream().sorted(Comparator.comparing(p -> p.nome))
       .map(p -> mapa("id", p.id, "nome", p.nome, "areaId", p.areaId)).collect(Collectors.toList()));
     final Collator ordem = Collator.getInstance(new Locale("pt", "BR"));
@@ -89,6 +123,26 @@ public class PainelService {
     r.put("instituicoes", instituicoes.stream().sorted(ordem)
       .map(i -> mapa("nome", i)).collect(Collectors.toList()));
     return r;
+  }
+
+  /** areaId (uma area) ou areaIds (mais de uma) em cada objetivo, com os ids de areas[] (SD #10958). */
+  private List<Map<String, Object>> comArea(final List<Map<String, Object>> objetivos, final List<Map<String, Object>> areas) {
+    final Map<String, Object> idPorNome = new HashMap<>();
+    areas.forEach(a -> idPorNome.put(normalizarNome(texto(a.get("nome"))), a.get("id")));
+    for (final Map<String, Object> o : objetivos) {
+      final String cod = texto(o.get("codigo"));
+      final List<Object> ids = this.areasDoObjetivo.getOrDefault(cod, List.of()).stream()
+        .map(idPorNome::get).filter(Objects::nonNull).distinct().collect(Collectors.toList());
+      if (ids.size() > 1) {
+        o.put("areaIds", ids);
+      } else {
+        o.put("areaId", ids.isEmpty() ? null : ids.get(0));
+        if (ids.isEmpty()) {
+          LOGGER.warn("Painel: objetivo {} sem area do plano oficial em app.painel.areas-objetivos", cod);
+        }
+      }
+    }
+    return objetivos;
   }
 
   /** Os 19 objetivos do PELP pela lista "pelp.objetivo"; se a lista falhar, cai nos objetivos da carteira. */
@@ -280,7 +334,8 @@ public class PainelService {
     r.put("alinhamento", mapa(
       "objetivos", p.objetivos.stream().map(cod -> mapa("codigo", cod, "nome", nomes.getOrDefault(cod, cod))).collect(Collectors.toList()),
       "estrategias", p.estrategias, "metas", p.metas, "ods", p.ods));
-    r.put("indicadores", this.indicadores(p.id, pos));
+    final List<Long> planos = planosDe(List.of(p));
+    r.put("indicadores", this.indicadores(p.id, planos, pos));
     r.put("entregasEMarcos", entregas.stream().map(e -> {
       final Map<String, Object> fis = e.fisico();
       final Map<String, Object> fin = e.financeiro(filtro);
@@ -292,8 +347,8 @@ public class PainelService {
           "id", m.id, "nome", m.nome, "dataPrevista", m.data, "situacao", m.situacao(pos),
           "diasAtraso", "Atrasado".equals(m.situacao(pos)) ? m.diasAtraso(pos) : null)).collect(Collectors.toList()));
     }).collect(Collectors.toList()));
-    r.put("riscos", this.riscos(p.id));
-    r.put("ocorrencias", this.ocorrencias(p.id));
+    r.put("riscos", this.riscos(p.id, planos));
+    r.put("ocorrencias", this.ocorrencias(p.id, planos));
     return r;
   }
 
@@ -313,19 +368,26 @@ public class PainelService {
       return c;
     }
     final List<Long> ids = projetos.stream().map(p -> p.id).collect(Collectors.toList());
-    final Map<Long, List<Map<String, Object>>> meses = this.repository.custos(ids).stream()
+    // So itens do plano oficial (SD #10957): o plano de cada projeto da carteira
+    final List<Long> planos = planosDe(projetos);
+    final Map<Long, List<Map<String, Object>>> meses = this.repository.custos(ids, planos).stream()
       .collect(Collectors.groupingBy(m -> numero(m.get("entregaId")).longValue()));
-    for (final Map<String, Object> linha : this.repository.entregas(ids)) {
+    for (final Map<String, Object> linha : this.repository.entregas(ids, planos)) {
       final Entrega e = Entrega.de(linha, meses.getOrDefault(numero(linha.get("id")).longValue(), List.of()));
       c.adicionar(e);
     }
-    for (final Map<String, Object> linha : this.repository.marcos(ids)) {
+    for (final Map<String, Object> linha : this.repository.marcos(ids, planos)) {
       final Marco m = Marco.de(linha);
       if (!m.cancelado) {
         c.adicionar(m);
       }
     }
     return c;
+  }
+
+  /** Ids dos planos (de origem) dos projetos; os itens de cada projeto so valem se forem desses planos. */
+  static List<Long> planosDe(final Collection<Projeto> projetos) {
+    return projetos.stream().map(p -> p.planoId).filter(Objects::nonNull).distinct().collect(Collectors.toList());
   }
 
   /** O plano casa pelo nome curto ou pelo nome completo (no DEV: "PELP 2047" / "Plano Estrategico ... 2027-2047"). */
@@ -364,11 +426,11 @@ public class PainelService {
     }
   }
 
-  private Map<String, Object> indicadores(final Long projeto, final LocalDate pos) {
+  private Map<String, Object> indicadores(final Long projeto, final List<Long> planos, final LocalDate pos) {
     final List<Map<String, Object>> lista = new ArrayList<>();
     long emAndamento = 0;
     long abaixo = 0;
-    for (final Map<String, Object> i : this.repository.indicadores(projeto)) {
+    for (final Map<String, Object> i : this.repository.indicadores(projeto, planos)) {
       final LocalDate inicio = data(i.get("inicio"));
       final LocalDate fim = data(i.get("fim"));
       final boolean andamento = (inicio == null || !inicio.isAfter(pos)) && (fim == null || !fim.isBefore(pos));
@@ -400,9 +462,9 @@ public class PainelService {
     return mapa("emAndamento", emAndamento, "abaixoDaMeta", abaixo, "lista", lista);
   }
 
-  private Map<String, Object> riscos(final Long projeto) {
+  private Map<String, Object> riscos(final Long projeto, final List<Long> planosOficiais) {
     final Map<String, List<Map<String, Object>>> porImportancia = porImportancia();
-    for (final Map<String, Object> r : this.repository.riscos(projeto)) {
+    for (final Map<String, Object> r : this.repository.riscos(projeto, planosOficiais)) {
       final List<Map<String, Object>> planos = lista(r.get("planos"));
       final Map<String, Object> plano = planos.isEmpty() ? null : planos.get(0);
       porImportancia.get(importancia(r.get("importancia"))).add(mapa(
@@ -416,9 +478,9 @@ public class PainelService {
     return new LinkedHashMap<>(porImportancia);
   }
 
-  private Map<String, Object> ocorrencias(final Long projeto) {
+  private Map<String, Object> ocorrencias(final Long projeto, final List<Long> planos) {
     final Map<String, List<Map<String, Object>>> porImportancia = porImportancia();
-    for (final Map<String, Object> o : this.repository.ocorrencias(projeto)) {
+    for (final Map<String, Object> o : this.repository.ocorrencias(projeto, planos)) {
       porImportancia.get(importancia(o.get("importancia"))).add(mapa(
         "id", o.get("id"), "nome", o.get("nome"), "descricao", o.get("descricao"),
         "natureza", traduzir(o.get("natureza")), "status", traduzir(o.get("status"))));
@@ -609,6 +671,7 @@ public class PainelService {
     String nome;
     Long areaId;
     String area;
+    Long planoId;
     String plano;
     String planoNomeCompleto;
     String status;
@@ -627,6 +690,7 @@ public class PainelService {
       p.nome = texto(linha.get("nome"));
       p.areaId = linha.get("areaId") == null ? null : numero(linha.get("areaId")).longValue();
       p.area = texto(linha.get("area"));
+      p.planoId = linha.get("planoId") == null ? null : numero(linha.get("planoId")).longValue();
       p.plano = texto(linha.get("plano"));
       p.planoNomeCompleto = texto(linha.get("planoNomeCompleto"));
       for (final Map<String, Object> prop : lista(linha.get("props"))) {

@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 /**
  * Consultas do Painel Estrategico (SD #10795-#10798). Cada consulta busca os fatos da carteira inteira de uma vez
  * (lista de projetos), no padrao de {@code DashboardRepositoryCustomImpl}: Cypher em resources/cyphers/painel.
+ * {@code planos}: ids do plano oficial; os itens de projeto (entregas, marcos, indicadores...) so entram se forem
+ * desse plano, sem vinculo (SD #10957).
  */
 @Repository
 public class PainelRepository {
@@ -42,28 +44,28 @@ public class PainelRepository {
     return this.executar("organizacoes", Map.of());
   }
 
-  public List<Map<String, Object>> entregas(final Collection<Long> projetos) {
-    return this.executar("entregas", Map.of("projetos", List.copyOf(projetos)));
+  public List<Map<String, Object>> entregas(final Collection<Long> projetos, final Collection<Long> planos) {
+    return this.executar("entregas", Map.of("projetos", List.copyOf(projetos), "planos", List.copyOf(planos)));
   }
 
-  public List<Map<String, Object>> custos(final Collection<Long> projetos) {
-    return this.executar("custos", Map.of("projetos", List.copyOf(projetos)));
+  public List<Map<String, Object>> custos(final Collection<Long> projetos, final Collection<Long> planos) {
+    return this.executar("custos", Map.of("projetos", List.copyOf(projetos), "planos", List.copyOf(planos)));
   }
 
-  public List<Map<String, Object>> marcos(final Collection<Long> projetos) {
-    return this.executar("marcos", Map.of("projetos", List.copyOf(projetos)));
+  public List<Map<String, Object>> marcos(final Collection<Long> projetos, final Collection<Long> planos) {
+    return this.executar("marcos", Map.of("projetos", List.copyOf(projetos), "planos", List.copyOf(planos)));
   }
 
-  public List<Map<String, Object>> indicadores(final Long projeto) {
-    return this.executar("indicadores", Map.of("projeto", projeto));
+  public List<Map<String, Object>> indicadores(final Long projeto, final Collection<Long> planos) {
+    return this.executar("indicadores", Map.of("projeto", projeto, "planos", List.copyOf(planos)));
   }
 
-  public List<Map<String, Object>> riscos(final Long projeto) {
-    return this.executar("riscos", Map.of("projeto", projeto));
+  public List<Map<String, Object>> riscos(final Long projeto, final Collection<Long> planos) {
+    return this.executar("riscos", Map.of("projeto", projeto, "planos", List.copyOf(planos)));
   }
 
-  public List<Map<String, Object>> ocorrencias(final Long projeto) {
-    return this.executar("ocorrencias", Map.of("projeto", projeto));
+  public List<Map<String, Object>> ocorrencias(final Long projeto, final Collection<Long> planos) {
+    return this.executar("ocorrencias", Map.of("projeto", projeto, "planos", List.copyOf(planos)));
   }
 
   private List<Map<String, Object>> executar(final String nome, final Map<String, Object> parametros) {

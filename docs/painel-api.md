@@ -34,6 +34,10 @@ Swagger (lista de rotas e parâmetros): `https://<host-do-openpmo>/openpmo/docum
   nome completo do plano (no DEV: "PELP 2047" / nome completo oficial). A comparação ignora maiúsculas,
   acentos e espaços extras; planos de teste (ex.: com asterisco no nome) ficam fora. Se nenhum projeto casar, o log da
   API registra um aviso com os planos encontrados.
+- **Itens do plano oficial (SD #10957):** entregas, marcos críticos, cronograma/custos, indicadores, riscos e
+  ocorrências de um projeto só entram se o item (e cada pacote entre ele e o projeto) tiver sido cadastrado no plano
+  oficial. Itens criados no mesmo projeto a partir de outro plano (compartilhado ou vinculado) e itens de projetos
+  homônimos em outros planos ficam fora em todos os endpoints. Sem itens no plano oficial, as listas vêm vazias (`[]`).
 - **Posição:** todos os cálculos usam uma data de posição (`dataPosicao`); se não for informada, vale a data de hoje.
 - **Horizonte financeiro** (`horizonte`):
   - `ATE_HOJE`: estimado e reprogramado somados até o mês da posição;
@@ -76,7 +80,7 @@ Catálogo dos filtros (SD #10892). As listas são fixas, haja ou não projeto as
 | Campo | Conteúdo | Ordem | Chave usada como filtro |
 |---|---|---|---|
 | `areas` | áreas de resultado do plano oficial (organizadores de primeiro nível) | ordem de cadastro no plano | `id` → `area` |
-| `objetivos` | objetivos OBJ01 a OBJ19 da lista `pelp.objetivo`, nome completo | código | `codigo` → `objetivo` |
+| `objetivos` | objetivos OBJ01 a OBJ19 da lista `pelp.objetivo`, nome completo, com a área de resultado (`areaId`) | código | `codigo` → `objetivo` |
 | `instituicoes` | todas as organizações cadastradas no OpenPMO (mais qualquer instituição citada em projeto) | alfabética | `nome` → `instituicao` |
 | `projetos` | só projetos da carteira (linha de base aprovada no plano oficial) | nome | `id` → `projeto` |
 
@@ -84,6 +88,13 @@ O `nome` da instituição é o mesmo texto de `projeto.instituicao` e de `/execu
 ou instituição sem projetos devolve `200` com valores zerados em `/carteira`, `/executivo/entregas` e
 `/executivo/onde-atuar`. Em `projetosNaCarteira.porArea` (carteira e painel executivo) aparecem sempre as áreas do
 plano oficial, na mesma ordem, com `projetos: 0` nas que não têm projeto.
+
+`objetivos[].areaId` (SD #10958) é o `id` de um item de `areas`, pelo vínculo objetivo → área de resultado do PELP 2047
+(não pelos projetos: todos os objetivos vêm com área, tenham ou não projeto). Se um objetivo pertencer a mais de uma
+área, o item traz `areaIds: [..]` no lugar de `areaId`. O vínculo fica na configuração `app.painel.areas-objetivos`
+(variável `APP_PAINEL_AREAS_OBJETIVOS`), no formato `Área:OBJ01,OBJ02;Outra área:OBJ03`, com a área comparada pelo
+nome sem acento nem maiúsculas. Padrão: Paraíba Sustentável OBJ01–OBJ04; Paraíba Inclusiva OBJ05–OBJ10; Paraíba
+Inovadora OBJ11–OBJ17; Paraíba Feita por Paraibanos OBJ18–OBJ19.
 
 ```json
 {
@@ -94,7 +105,10 @@ plano oficial, na mesma ordem, com `projetos: 0` nas que não têm projeto.
     { "id": 1882, "nome": "Paraíba Inovadora" },
     { "id": 1885, "nome": "Paraíba Feita por Paraibanos" }
   ],
-  "objetivos": [{ "codigo": "OBJ01", "nome": "Tornar as cidades sustentáveis, resilientes e inteligentes, ..." }],
+  "objetivos": [
+    { "codigo": "OBJ01", "nome": "Tornar as cidades sustentáveis, resilientes e inteligentes", "areaId": 1876 },
+    { "codigo": "OBJ12", "nome": "Promover a diversificação produtiva e ...", "areaId": 1882 }
+  ],
   "projetos": [{ "id": 1888, "nome": "Complexo Rodoviário Ponte do Futuro", "areaId": 1882 }],
   "instituicoes": [{ "nome": "BNDES" }, { "nome": "DOCAS" }, { "nome": "SEPLAG" }]
 }
@@ -277,6 +291,8 @@ Parâmetros: `horizonte` e `dataPosicao`. Projeto fora do escopo: `404`.
 "%"); `null` quando o indicador não tem unidade.
 
 - `indiceCumprimento` usa a mesma regra do item 4.4.
+- Recorte do plano oficial (item 2, SD #10957): vale para `indicadores`, `entregasEMarcos`, `entregas`, `financeiro`,
+  `municipios`, `indiceCumprimento`, `riscos` e `ocorrencias`. `alinhamento` vem das propriedades do próprio projeto.
 - `responsavel` da entrega é o gerente da entrega (papel "Gerente" nas partes interessadas).
 - `avisos`: "Escopo concluído", "Escopo físico reprogramado excedente ao planejado" e "Realização de custo
   excedida acima de 25%", pelas mesmas regras do cronograma do OpenPMO.
