@@ -59,50 +59,16 @@ public class PainelService {
   private static final Pattern CODIGO_OBJETIVO = Pattern.compile("OBJ\\d+");
   private static final Pattern SIGLA_ENTRE_PARENTESES = Pattern.compile("\\(([^()]+)\\)\\s*$");
   private static final Logger LOGGER = LoggerFactory.getLogger(PainelService.class);
-  /**
-   * Vinculo objetivo -> area de resultado do PELP 2047 (SD #10958): "Area:OBJ01,OBJ02;Outra area:OBJ03". O grafo nao
-   * guarda esse vinculo; a area casa pelo nome (sem caixa e sem acento) com os Organizers do plano oficial.
-   */
-  static final String AREAS_OBJETIVOS_PADRAO = "Paraiba Sustentavel:OBJ01,OBJ02,OBJ03,OBJ04;"
-    + "Paraiba Inclusiva:OBJ05,OBJ06,OBJ07,OBJ08,OBJ09,OBJ10;"
-    + "Paraiba Inovadora:OBJ11,OBJ12,OBJ13,OBJ14,OBJ15,OBJ16,OBJ17;"
-    + "Paraiba Feita por Paraibanos:OBJ18,OBJ19";
-
   private final PainelRepository repository;
   private final DynamicSelectionProviderRegistry dynamicSelection;
   /** Nome do plano cuja carteira o painel le (SD #10892); comparado sem caixa e sem acento. */
   private final String plano;
-  /** Codigo do objetivo -> nomes normalizados das areas a que pertence. */
-  private final Map<String, List<String>> areasDoObjetivo;
 
   public PainelService(final PainelRepository repository, final DynamicSelectionProviderRegistry dynamicSelection,
-                       @Value("${app.painel.plano:Plano Estratégico do Estado da Paraíba 2027-2047}") final String plano,
-                       @Value("${app.painel.areas-objetivos:" + AREAS_OBJETIVOS_PADRAO + "}") final String areasObjetivos) {
+                       @Value("${app.painel.plano:Plano Estratégico do Estado da Paraíba 2027-2047}") final String plano) {
     this.repository = repository;
     this.dynamicSelection = dynamicSelection;
     this.plano = normalizarNome(plano);
-    this.areasDoObjetivo = lerAreasObjetivos(areasObjetivos);
-  }
-
-  /** "Area:OBJ01,OBJ02;Area2:OBJ03" -> {OBJ01: [area], OBJ02: [area], OBJ03: [area2]}; um objetivo pode ter varias areas. */
-  static Map<String, List<String>> lerAreasObjetivos(final String config) {
-    final Map<String, List<String>> r = new HashMap<>();
-    if (config == null) {
-      return r;
-    }
-    for (final String grupo : config.split(";")) {
-      final int sep = grupo.lastIndexOf(':');
-      if (sep <= 0) {
-        continue;
-      }
-      final String area = normalizarNome(grupo.substring(0, sep));
-      for (final String cod : grupo.substring(sep + 1).split(",")) {
-        if (!cod.isBlank()) {
-          r.computeIfAbsent(cod.trim().toUpperCase(Locale.ROOT), k -> new ArrayList<>()).add(area);
-        }
-      }
-    }
-    return r;
   }
 
   // ===================================================================================== endpoints
@@ -112,8 +78,8 @@ public class PainelService {
     final Map<String, Object> r = cabecalho(filtro);
     // Catalogo fixo (SD #10892): areas do plano oficial, objetivos do PELP e organizacoes, haja ou nao projeto.
     final List<Map<String, Object>> areas = this.areasDoPlano();
-    r.put("areas", areas);
-    r.put("objetivos", this.comArea(this.catalogoObjetivos(c), areas));
+    r.put("areas", areas.stream().map(a -> mapa("id", a.get("id"), "nome", a.get("nome"))).collect(Collectors.toList()));
+    r.put("objetivos", comArea(this.catalogoObjetivos(c), areas));
     r.put("projetos", c.projetos.stream().sorted(Comparator.comparing(p -> p.nome))
       .map(p -> mapa("id", p.id, "nome", p.nome, "areaId", p.areaId)).collect(Collectors.toList()));
     final Collator ordem = Collator.getInstance(new Locale("pt", "BR"));
@@ -125,21 +91,19 @@ public class PainelService {
     return r;
   }
 
-  /** areaId (uma area) ou areaIds (mais de uma) em cada objetivo, com os ids de areas[] (SD #10958). */
-  private List<Map<String, Object>> comArea(final List<Map<String, Object>> objetivos, final List<Map<String, Object>> areas) {
-    final Map<String, Object> idPorNome = new HashMap<>();
-    areas.forEach(a -> idPorNome.put(normalizarNome(texto(a.get("nome"))), a.get("id")));
+  /**
+   * areaId de cada objetivo (SD #10958), so pelos dados do OpenPMO: o pai do objetivo na lista pelp.objetivo (codigo da
+   * lista pelp.area) e a area do plano cuja propriedade "Area de resultado (PELP)" tem esse codigo. Sem vinculo, null.
+   */
+  static List<Map<String, Object>> comArea(final List<Map<String, Object>> objetivos, final List<Map<String, Object>> areas) {
+    final Map<String, Object> idPorCodigo = new HashMap<>();
+    areas.stream().filter(a -> a.get("codigo") != null).forEach(a -> idPorCodigo.putIfAbsent((String) a.get("codigo"), a.get("id")));
     for (final Map<String, Object> o : objetivos) {
-      final String cod = texto(o.get("codigo"));
-      final List<Object> ids = this.areasDoObjetivo.getOrDefault(cod, List.of()).stream()
-        .map(idPorNome::get).filter(Objects::nonNull).distinct().collect(Collectors.toList());
-      if (ids.size() > 1) {
-        o.put("areaIds", ids);
-      } else {
-        o.put("areaId", ids.isEmpty() ? null : ids.get(0));
-        if (ids.isEmpty()) {
-          LOGGER.warn("Painel: objetivo {} sem area do plano oficial em app.painel.areas-objetivos", cod);
-        }
+      final String area = (String) o.remove("areaCodigo");
+      final Object id = area == null ? null : idPorCodigo.get(area);
+      o.put("areaId", id);
+      if (id == null) {
+        LOGGER.warn("Painel: objetivo {} sem area no plano oficial (pai na lista pelp.objetivo: {})", o.get("codigo"), area);
       }
     }
     return objetivos;
@@ -151,7 +115,7 @@ public class PainelService {
       final List<Map<String, Object>> lista = this.dynamicSelection.get("pelp.objetivo").options(Collections.emptyList()).stream()
         .filter(o -> o.getCode() != null && CODIGO_OBJETIVO.matcher(o.getCode()).matches())
         .sorted(Comparator.comparing(DynamicSelectionProvider.Option::getCode))
-        .map(o -> mapa("codigo", o.getCode(), "nome", coalesce(texto(o.getLabel()), o.getCode())))
+        .map(o -> mapa("codigo", o.getCode(), "nome", coalesce(texto(o.getLabel()), o.getCode()), "areaCodigo", o.getParentCode()))
         .collect(Collectors.toList());
       if (!lista.isEmpty()) {
         return lista;
@@ -160,9 +124,11 @@ public class PainelService {
       LOGGER.warn("Painel: lista pelp.objetivo indisponivel ({}); usando os objetivos da carteira", e.getMessage());
     }
     final Set<String> codigos = c.projetos.stream().flatMap(p -> p.objetivos.stream()).collect(Collectors.toCollection(LinkedHashSet::new));
-    final Map<String, String> nomes = this.nomesObjetivos(codigos);
-    return codigos.stream().sorted()
-      .map(cod -> mapa("codigo", cod, "nome", nomes.getOrDefault(cod, cod))).collect(Collectors.toList());
+    final Map<String, DynamicSelectionProvider.Option> opcoes = this.opcoesObjetivos(codigos);
+    return codigos.stream().sorted().map(cod -> {
+      final DynamicSelectionProvider.Option o = opcoes.get(cod);
+      return mapa("codigo", cod, "nome", o == null ? cod : coalesce(texto(o.getLabel()), cod), "areaCodigo", o == null ? null : o.getParentCode());
+    }).collect(Collectors.toList());
   }
 
   public Map<String, Object> carteira(final PainelFiltro filtro) {
@@ -414,6 +380,18 @@ public class PainelService {
     return entreParenteses.find() ? entreParenteses.group(1).trim() : m;
   }
 
+  private Map<String, DynamicSelectionProvider.Option> opcoesObjetivos(final Collection<String> codigos) {
+    if (codigos.isEmpty()) {
+      return Map.of();
+    }
+    try {
+      return this.dynamicSelection.get("pelp.objetivo").resolve(new ArrayList<>(codigos)).stream()
+        .collect(Collectors.toMap(DynamicSelectionProvider.Option::getCode, Function.identity(), (a, b) -> a));
+    } catch (final RuntimeException e) {
+      return Map.of();
+    }
+  }
+
   private Map<String, String> nomesObjetivos(final Collection<String> codigos) {
     if (codigos.isEmpty()) {
       return Map.of();
@@ -494,11 +472,11 @@ public class PainelService {
     return mapa("dataPosicao", filtro.posicao());
   }
 
-  /** Areas de resultado do plano oficial, na ordem de cadastro. */
+  /** Areas de resultado do plano oficial, na ordem de cadastro; codigo = propriedade "Area de resultado (PELP)". */
   private List<Map<String, Object>> areasDoPlano() {
     return this.repository.areas().stream()
       .filter(a -> this.doPlano(texto(a.get("plano")), texto(a.get("planoNomeCompleto"))))
-      .map(a -> mapa("id", numero(a.get("id")).longValue(), "nome", texto(a.get("nome"))))
+      .map(a -> mapa("id", numero(a.get("id")).longValue(), "nome", texto(a.get("nome")), "codigo", texto(a.get("codigo"))))
       .collect(Collectors.toList());
   }
 

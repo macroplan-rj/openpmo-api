@@ -89,10 +89,10 @@ public class PainelServiceTest {
       // plano de teste (SD #10892): mesma carteira no banco, mas fora do painel
       projeto(4, "Teste", 433, "OBJ04", "SETDE", "PELP 47 teste*", PLANO + "*")));
     when(this.repository.areas()).thenReturn(List.of(
-      m("id", 10L, "nome", "Paraíba Sustentável", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
-      m("id", 20L, "nome", "Paraíba Inclusiva", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
-      m("id", 30L, "nome", "Paraíba Inovadora", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
-      m("id", 40L, "nome", "Paraíba Feita por Paraibanos", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
+      m("id", 10L, "nome", "Paraíba Sustentável", "plano", "PELP 2047", "planoNomeCompleto", PLANO, "codigo", "paraiba-sustentavel"),
+      m("id", 20L, "nome", "Paraíba Inclusiva", "plano", "PELP 2047", "planoNomeCompleto", PLANO, "codigo", "paraiba-inclusiva"),
+      m("id", 30L, "nome", "Paraíba Inovadora", "plano", "PELP 2047", "planoNomeCompleto", PLANO, "codigo", "paraiba-inovadora"),
+      m("id", 40L, "nome", "Paraíba Feita por Paraibanos", "plano", "PELP 2047", "planoNomeCompleto", PLANO, "codigo", "paraiba-feita-por-paraibanos"),
       m("id", 433L, "nome", "área 1", "plano", "PELP 47 teste*", "planoNomeCompleto", "PELP 47 teste*")));
     when(this.repository.organizacoes()).thenReturn(List.of(
       m("nome", "SEPLAG"), m("nome", "DOCAS"), m("nome", "BNDES"), m("nome", "Secretaria de Educação"), m("nome", "DER")));
@@ -123,13 +123,14 @@ public class PainelServiceTest {
     objetivos.add(new DynamicSelectionProvider.Option("NA", "Não se aplica", null));
     for (int i = 19; i >= 1; i--) {
       final String cod = String.format("OBJ%02d", i);
-      objetivos.add(new DynamicSelectionProvider.Option(cod, "Nome completo do objetivo " + cod + ", sem corte no texto", null));
+      // pai = area do objetivo na lista pelp.objetivo (lista pelp.area), como na migracao V002
+      final String area = i <= 4 ? "paraiba-sustentavel" : i <= 10 ? "paraiba-inclusiva" : i <= 17 ? "paraiba-inovadora" : "paraiba-feita-por-paraibanos";
+      objetivos.add(new DynamicSelectionProvider.Option(cod, "Nome completo do objetivo " + cod + ", sem corte no texto", area));
     }
     when(provider.options(anyList())).thenReturn(objetivos);
     // nome configurado com caixa e espacos diferentes do cadastro: compara normalizado
     this.registry = registry;
-    this.service = new PainelService(this.repository, registry, "  plano estrategico do estado da paraiba 2027-2047 ",
-      PainelService.AREAS_OBJETIVOS_PADRAO);
+    this.service = new PainelService(this.repository, registry, "  plano estrategico do estado da paraiba 2027-2047 ");
   }
 
   private static PainelFiltro filtro(final String horizonte) {
@@ -333,8 +334,10 @@ public class PainelServiceTest {
     assertEquals(19, objetivos.size());
     for (final Map<String, Object> o : objetivos) {
       assertTrue(o.get("codigo") + " sem area valida", idsDasAreas.contains(o.get("areaId")));
-      assertFalse(o.containsKey("areaIds"));
+      assertEquals(List.of("codigo", "nome", "areaId"), new ArrayList<>(o.keySet()));
     }
+    // areas[] continua so com id e nome (o codigo da lista pelp.area e interno)
+    areas.forEach(a -> assertEquals(List.of("id", "nome"), new ArrayList<>(a.keySet())));
     final Map<String, Object> porCodigo = new HashMap<>();
     objetivos.forEach(o -> porCodigo.put((String) o.get("codigo"), o.get("areaId")));
     assertEquals(10L, porCodigo.get("OBJ01"));
@@ -348,25 +351,21 @@ public class PainelServiceTest {
   }
 
   @Test
-  public void objetivoEmDuasAreasVemComAreaIds() {
-    final PainelService outro = new PainelService(this.repository, this.registry, PLANO,
-      "Paraíba Sustentável:OBJ01; paraiba inovadora :OBJ01,OBJ12;Area inexistente:OBJ02");
-    final List<Map<String, Object>> objetivos = get(outro.filtros(filtro(null)), "objetivos");
-    final Map<String, Object> obj01 = objetivos.get(0);
-    assertEquals(List.of(10L, 30L), obj01.get("areaIds"));
-    assertFalse(obj01.containsKey("areaId"));
-    assertEquals(30L, objetivos.get(11).get("areaId"));
-    // area que nao existe no plano oficial: objetivo vem sem area, sem erro
-    assertTrue(objetivos.get(1).containsKey("areaId"));
-    assertNull(objetivos.get(1).get("areaId"));
-  }
-
-  @Test
-  public void leVinculoDeAreasEObjetivos() {
-    final Map<String, List<String>> m = PainelService.lerAreasObjetivos("Paraíba Sustentável:OBJ01, obj02;Paraíba Inclusiva:OBJ02;;sem-codigos:");
-    assertEquals(List.of("paraiba sustentavel"), m.get("OBJ01"));
-    assertEquals(List.of("paraiba sustentavel", "paraiba inclusiva"), m.get("OBJ02"));
-    assertEquals(2, m.size());
+  public void objetivoSemVinculoNosDadosVemComAreaNull() {
+    // area do plano sem a propriedade "Area de resultado (PELP)" e objetivo sem pai na lista
+    when(this.repository.areas()).thenReturn(List.of(
+      m("id", 10L, "nome", "Paraíba Sustentável", "plano", "PELP 2047", "planoNomeCompleto", PLANO),
+      m("id", 30L, "nome", "Paraíba Inovadora", "plano", "PELP 2047", "planoNomeCompleto", PLANO, "codigo", "paraiba-inovadora")));
+    final DynamicSelectionProvider provider = this.registry.get("pelp.objetivo");
+    when(provider.options(anyList())).thenReturn(List.of(
+      new DynamicSelectionProvider.Option("OBJ01", "Um", "paraiba-sustentavel"),
+      new DynamicSelectionProvider.Option("OBJ12", "Doze", "paraiba-inovadora"),
+      new DynamicSelectionProvider.Option("OBJ19", "Dezenove", null)));
+    final List<Map<String, Object>> objetivos = get(this.service.filtros(filtro(null)), "objetivos");
+    assertNull(objetivos.get(0).get("areaId"));
+    assertTrue(objetivos.get(0).containsKey("areaId"));
+    assertEquals(30L, objetivos.get(1).get("areaId"));
+    assertNull(objetivos.get(2).get("areaId"));
   }
 
 }

@@ -90,11 +90,16 @@ ou instituição sem projetos devolve `200` com valores zerados em `/carteira`, 
 plano oficial, na mesma ordem, com `projetos: 0` nas que não têm projeto.
 
 `objetivos[].areaId` (SD #10958) é o `id` de um item de `areas`, pelo vínculo objetivo → área de resultado do PELP 2047
-(não pelos projetos: todos os objetivos vêm com área, tenham ou não projeto). Se um objetivo pertencer a mais de uma
-área, o item traz `areaIds: [..]` no lugar de `areaId`. O vínculo fica na configuração `app.painel.areas-objetivos`
-(variável `APP_PAINEL_AREAS_OBJETIVOS`), no formato `Área:OBJ01,OBJ02;Outra área:OBJ03`, com a área comparada pelo
-nome sem acento nem maiúsculas. Padrão: Paraíba Sustentável OBJ01–OBJ04; Paraíba Inclusiva OBJ05–OBJ10; Paraíba
-Inovadora OBJ11–OBJ17; Paraíba Feita por Paraibanos OBJ18–OBJ19.
+(não pelos projetos: todos os objetivos vêm com área, tenham ou não projeto). O vínculo mora nos dados do OpenPMO e é
+editado pela tela, sem deploy:
+
+- lista de seleção dinâmica **PELP - Áreas de resultado** (`pelp.area`), com as 4 áreas;
+- a lista **PELP - Objetivos estratégicos** (`pelp.objetivo`) depende dela: cada objetivo tem a sua área como pai;
+- cada área do plano tem a propriedade **Área de resultado (PELP)**, com o item correspondente da lista `pelp.area`.
+
+A API liga objetivo → pai na lista → área do plano com essa propriedade. Se faltar algum elo, o objetivo vem com
+`areaId: null` (e a API registra um aviso no log). A carga inicial é feita pelas migrações `V002__pelp_area` e
+`V003__pelp_area_nas_areas_de_resultado`.
 
 ```json
 {
