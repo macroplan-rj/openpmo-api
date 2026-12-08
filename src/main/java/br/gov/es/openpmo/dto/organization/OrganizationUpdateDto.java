@@ -21,6 +21,8 @@ public class OrganizationUpdateDto {
   private String email;
   private String contactEmail;
   private String website;
+  // SD #10897: organizacao sem setor quebrava as listas filtradas por setor no front
+  @NotNull(message = ApplicationMessage.SECTOR_NOT_NULL)
   private OrganizationEnum sector;
 
   public Long getId() {

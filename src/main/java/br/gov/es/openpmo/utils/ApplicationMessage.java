@@ -20,6 +20,7 @@ public class ApplicationMessage {
   public static final String ORGANIZATION_NOT_FOUND = "organization.not.found";
   public static final String NAME_NOT_BLANK = "name.not.blank";
   public static final String FULLNAME_NOT_BLANK = "fullName.not.blank";
+  public static final String SECTOR_NOT_NULL = "sector.not.null";
   public static final String START_NOT_NULL = "start.not.null";
   public static final String FINISH_NOT_NULL = "finish.not.null";
   public static final String PLAN_MODEL_DELETE_RELATIONSHIP_ERROR = "planModel.delete.relationship.error";
