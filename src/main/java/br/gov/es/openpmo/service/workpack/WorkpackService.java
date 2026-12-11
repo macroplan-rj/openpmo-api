@@ -1270,7 +1270,7 @@ public class WorkpackService {
   }
 
   public void delete(final Workpack workpack) {
-    if (workpack.getChildren() != null && !(workpack.getChildren()).isEmpty()) {
+    if (this.workpackRepository.hasActiveChildren(workpack.getId())) {
       throw new NegocioException(WORKPACK_DELETE_RELATIONSHIP_ERROR);
     }
     this.updateWorkpackDeleteStatus(workpack);

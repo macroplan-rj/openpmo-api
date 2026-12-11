@@ -662,6 +662,17 @@ public interface WorkpackRepository extends Neo4jRepository<Workpack, Long>, Cus
       "RETURN count(w)>0")
   boolean existsByPlanId(@Param("id") Long id);
 
+  /**
+   * Filhos que impedem excluir um pacote: ignora os excluidos (soft delete, deleted=true) e os
+   * apenas vinculados de outro plano no plano do pacote (BELONGS_TO {linked:true}). SD #10895.
+   */
+  @Query("MATCH (c:Workpack)-[:IS_IN]->(w:Workpack) " +
+      "WHERE id(w)=$id " +
+      "AND coalesce(c.deleted, false) = false " +
+      "AND NOT EXISTS { MATCH (c)-[:BELONGS_TO {linked: true}]->(:Plan)<-[:BELONGS_TO]-(w) } " +
+      "RETURN count(c)>0")
+  boolean hasActiveChildren(@Param("id") Long id);
+
   @Query("MATCH (w:Workpack)<-[:IS_IN*]-(v:Workpack{deleted:false}) " +
       "WHERE id(w)=$id " +
       "WITH collect(v) AS children " +
